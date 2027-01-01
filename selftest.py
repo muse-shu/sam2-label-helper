@@ -83,6 +83,29 @@ def main():
         assert lines[1].startswith("1 "), lines
         print("export-yolo ok:", lines[0][:40], "...")
 
+        # v0.2: area drift flagged even when IoU passes a loose threshold;
+        # round2 defect grown 20x10 -> 20x13 (+30% area, IoU 200/260 = 0.769)
+        c = os.path.join(tmp, "round3")
+        os.makedirs(c)
+        write(c, "img1", labelme("img1", [shapes[0],
+              ("defect", [[20, 20], [40, 20], [40, 33], [20, 33]])]))
+        grown = json.loads(run("check", a, c, "--iou-threshold", "0.5", "--json"))
+        grown = [r for r in grown if r["image"] == "img1" and r["label"] == "defect"][0]
+        assert grown["flag"] == "large_area_diff", grown
+        assert abs(grown["area_diff_pct"] - 30.0) < 0.01, grown
+        print("large_area_diff ok:", grown)
+
+        # v0.2: audit measures rectangle area from its two corners
+        d = os.path.join(tmp, "rects")
+        os.makedirs(d)
+        rect = labelme("img3", [])
+        rect["shapes"] = [{"label": "object", "points": [[0, 0], [200, 100]],
+                           "shape_type": "rectangle", "group_id": None, "flags": {}}]
+        write(d, "img3", rect)
+        rect_audit = json.loads(run("audit", d, "--json"))
+        assert any(r["issue"] == "huge_mask" for r in rect_audit), rect_audit
+        print("rectangle audit ok:", rect_audit)
+
     print("ALL SELFTESTS PASSED")
 
 

@@ -18,7 +18,7 @@ import os
 import sys
 from collections import defaultdict
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 # ---------------------------------------------------------------- loading
@@ -112,6 +112,7 @@ def iou_dice(a, b):
 def cmd_stats(args):
     anns = load_labelme_dir(args.dir)
     rows = []
+    ratios = []
     for stem, data in sorted(anns.items()):
         w, h = data.get("imageWidth"), data.get("imageHeight")
         img_area = (w * h) if w and h else None
@@ -130,12 +131,21 @@ def cmd_stats(args):
         if args.ratio:
             num, _, den = args.ratio.partition(":")
             if num in label_areas and den in label_areas and label_areas[den] > 0:
+                ratio_pct = 100 * label_areas[num] / label_areas[den]
+                ratios.append(ratio_pct)
                 rows.append({
                     "image": stem, "label": f"{num}/{den}", "instances": "",
                     "area_px": "",
-                    "area_ratio_image_pct": round(100 * label_areas[num] / label_areas[den], 4),
+                    "area_ratio_image_pct": round(ratio_pct, 4),
                 })
     emit(rows, args, ["image", "label", "instances", "area_px", "area_ratio_image_pct"])
+    if ratios:
+        ordered = sorted(ratios)
+        mid = len(ordered) // 2
+        median = ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+        print(f"# {len(anns)} images, {args.ratio} ratio %: "
+              f"median {median:.4f}, min {ordered[0]:.4f}, max {ordered[-1]:.4f} "
+              f"(n={len(ordered)})", file=sys.stderr)
     return 0
 
 
@@ -166,7 +176,14 @@ def cmd_check(args):
             else:
                 iou = dice = float("nan")
             diff = (100 * (area_b - area_a) / area_a) if area_a else float("inf")
-            flag = "low_iou" if iou == iou and iou < args.iou_threshold else ""
+            flags = []
+            if iou == iou and iou < args.iou_threshold:
+                flags.append("low_iou")
+            # Area can drift a lot while IoU still looks acceptable (e.g. a
+            # mask grown uniformly around the original); flag that separately.
+            if abs(diff) > args.area_diff_threshold:
+                flags.append("large_area_diff")
+            flag = ";".join(flags)
             rows.append({
                 "image": stem, "label": label,
                 "iou": round(iou, 4) if iou == iou else "",
@@ -198,6 +215,10 @@ def cmd_audit(args):
             if s.get("shape_type", "polygon") == "polygon" and len(pts) < 3:
                 issues.append((stem, "degenerate_polygon", f"{label}: {len(pts)} points"))
                 continue
+            if s.get("shape_type") == "rectangle" and len(pts) != 2:
+                issues.append((stem, "degenerate_rectangle",
+                               f"{label}: {len(pts)} points, expected 2"))
+                continue
             key = (label, tuple(tuple(p) for p in pts))
             if key in seen:
                 issues.append((stem, "duplicate_shape", label))
@@ -208,7 +229,11 @@ def cmd_audit(args):
                         issues.append((stem, "point_out_of_bounds",
                                        f"{label}: ({x}, {y}) outside {w}x{h}"))
                         break
-                area = polygon_area([(float(x), float(y)) for x, y in pts])
+                if s.get("shape_type") == "rectangle":
+                    (x1, y1), (x2, y2) = [(float(x), float(y)) for x, y in pts]
+                    area = abs(x2 - x1) * abs(y2 - y1)
+                else:
+                    area = polygon_area([(float(x), float(y)) for x, y in pts])
                 ratio = area / (w * h)
                 if 0 < ratio < args.tiny_ratio:
                     issues.append((stem, "tiny_mask",
@@ -285,6 +310,9 @@ def main(argv=None):
     sp.add_argument("dir_b")
     sp.add_argument("--iou-threshold", type=float, default=0.85,
                     help="flag pairs below this IoU (default 0.85)")
+    sp.add_argument("--area-diff-threshold", type=float, default=20.0,
+                    help="flag pairs whose area differs by more than this %% "
+                         "(default 20)")
     sp.add_argument("--max-dim", type=int, default=1024,
                     help="rasterize at most this many px on the long side")
     io_args(sp)

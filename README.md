@@ -20,7 +20,7 @@ no model weights, no GPU, no network, nothing to install.
 | Command | What it does / 作用 |
 |---|---|
 | `stats` | Per-image, per-label mask area (px + % of image); `--ratio defect:object` adds the area ratio between two labels. 逐图逐标签面积统计；`--ratio` 计算两标签面积率。 |
-| `check` | Consistency between two annotation rounds/annotators: mask IoU, Dice, area difference %, flags pairs below an IoU threshold. 两轮/两人标注一致性：IoU、Dice、面积差%，低 IoU 自动标记。 |
+| `check` | Consistency between two annotation rounds/annotators: mask IoU, Dice, area difference %; flags `low_iou` (below `--iou-threshold`, default 0.85) and `large_area_diff` (area drift over `--area-diff-threshold`, default 20% — catches masks that grew/shrank while IoU still looks fine). 两轮/两人标注一致性：IoU、Dice、面积差%；标记低 IoU 与面积漂移过大（IoU 看着还行、面积已经飘了的那种）。 |
 | `audit` | Dataset sanity audit: duplicate shapes, degenerate polygons, out-of-bounds points, empty labels, missing image size, suspiciously tiny/huge masks. 数据集审计：重复形状、退化多边形、越界点、空标签、缺图像尺寸、异常大小掩膜。 |
 | `export-yolo` | Export YOLO-seg `.txt` labels (normalized polygon coordinates). 导出 YOLO 分割标签。 |
 
